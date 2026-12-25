@@ -1,6 +1,5 @@
--- Festive ESP — Rayfield UI + Drawing ESP + Aimbot + Printer ESP + Chat History
+-- ESP — Rayfield UI + Drawing ESP + Aimbot + Printer ESP + Chat History
 -- RightShift: toggle menu | F3: chat history | Auto streamer hide on focus loss
--- ESP, Aimbot, Configs tabs
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -42,22 +41,17 @@ local R6 = {
 local objs, printers, conns = {}, {}, {}
 local running = true
 local autoHidden = false
-local Rayfield, rayfieldGui, streamerToggle
-local snowGui, chatGui, chatFrame, chatVisible = nil, nil, nil, false
+local Rayfield, rayfieldGui
+local chatGui, chatFrame, chatVisible = nil, nil, false
 local chatHistory, MAX_CHAT = {}, 300
 local aimCircle
 local bindName = "FestiveESP_Aim"
-local resolveCooldown = 0
 
 -- ================= HELPERS =================
 local function dnew(class, props)
     local o = Drawing.new(class)
     if props then for k,v in pairs(props) do pcall(function() o[k]=v end) end end
     return o
-end
-
-local function hiddenNow()
-    return autoHidden
 end
 
 -- ================= ESP =================
@@ -101,7 +95,7 @@ end
 
 local function drawPlayer(p)
     local o = objs[p]
-    if not C.Master or not running or hiddenNow() then
+    if not C.Master or not running or autoHidden then
         if o then hideESP(o) end
         return
     end
@@ -300,21 +294,6 @@ local function resolveAmountSource(inst)
         end
         checkAttrs(v)
     end
-    if (bestGui == nil or bestGuiScore < 10) and (bestOther == nil or bestOtherScore < 10) then
-        local pg = lp and lp:FindFirstChild("PlayerGui")
-        if pg then
-            for _, gui in ipairs(pg:GetDescendants()) do
-                if gui:IsA("BillboardGui") and gui.Adornee and gui.Adornee:IsDescendantOf(inst) then
-                    for _, l in ipairs(gui:GetDescendants()) do
-                        if l:IsA("TextLabel") and l.Text then
-                            local n = parseNumber(l.Text)
-                            if n then consider({kind="gui",obj=l}, n, l.Name or "", l.Text, true) end
-                        end
-                    end
-                end
-            end
-        end
-    end
     if (bestGui == nil or bestGuiScore < 10) and (bestOther == nil or bestOtherScore < 10) and inst.Parent and inst.Parent ~= workspace then
         local inn = string.lower(inst.Name)
         for _, v in ipairs(inst.Parent:GetChildren()) do
@@ -332,7 +311,7 @@ local function resolveAmountSource(inst)
 end
 
 local function readAmount(src)
-    if not src or src == false then return nil end
+    if not src then return nil end
     if src.kind == "value" then
         if not src.obj or not src.obj.Parent then return nil end
         return parseNumber(src.obj.Value)
@@ -376,13 +355,13 @@ local function makePrinter()
         name   = dnew("Text", {Visible=false, Size=13, Center=true, Outline=true, Color=Color3.fromRGB(46,230,110), Transparency=1}),
         amount = dnew("Text", {Visible=false, Size=20, Center=true, Outline=true, Color=Color3.fromRGB(46,230,110), Transparency=1}),
         dist   = dnew("Text", {Visible=false, Size=12, Center=true, Outline=true, Color=Color3.fromRGB(46,230,110), Transparency=1}),
-        amountSrc = nil, cachedSize = nil, cachedPivot = nil,
+        amountSrc = nil, cachedSize = nil, cachedPivot = nil, nextResolve = 0,
     }
 end
 
 local function destroyPrinter(o)
     for k,v in pairs(o) do
-        if k ~= "amountSrc" and k ~= "cachedSize" and k ~= "cachedPivot" then pcall(v.Remove, v) end
+        if k ~= "amountSrc" and k ~= "cachedSize" and k ~= "cachedPivot" and k ~= "nextResolve" then pcall(v.Remove, v) end
     end
 end
 
@@ -430,7 +409,7 @@ local function trackPrinter(v)
 end
 
 local function stepPrinter(inst, o)
-    if not (C.Master and C.Printers) or not running or hiddenNow() or not inst.Parent then
+    if not (C.Master and C.Printers) or not running or autoHidden or not inst.Parent then
         return hidePrinter(o)
     end
     local qpos = quickPos(inst)
@@ -468,11 +447,11 @@ local function stepPrinter(inst, o)
 
     local amt
     if C.PrinterAmount then
-        if o.amountSrc == nil and os.clock() >= resolveCooldown then
-            o.amountSrc = resolveAmountSource(inst) or false
-            resolveCooldown = os.clock() + 0.1
+        if o.amountSrc == nil and os.clock() >= o.nextResolve then
+            o.amountSrc = resolveAmountSource(inst)
+            o.nextResolve = os.clock() + 3
         end
-        if o.amountSrc and o.amountSrc ~= false then
+        if o.amountSrc then
             amt = readAmount(o.amountSrc)
             if amt == nil then o.amountSrc = nil end
         end
@@ -490,7 +469,7 @@ end
 
 task.spawn(function()
     while running do
-        if C.Master and C.Printers and not hiddenNow() then
+        if C.Master and C.Printers and not autoHidden then
             local all = workspace:GetDescendants()
             for i = 1, #all, 800 do
                 if not running then return end
@@ -576,9 +555,9 @@ RunService:BindToRenderStep(bindName, Enum.RenderPriority.Camera.Value + 1, func
     if aimCircle then
         aimCircle.Position = Vector2.new(cam.ViewportSize.X/2, cam.ViewportSize.Y/2)
         aimCircle.Radius = C.AimFOV
-        aimCircle.Visible = C.Aimbot and C.AimShowFOV and not hiddenNow() and running
+        aimCircle.Visible = C.Aimbot and C.AimShowFOV and not autoHidden and running
     end
-    if not (C.Aimbot and running and not hiddenNow()) then return end
+    if not (C.Aimbot and running and not autoHidden) then return end
     if not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then return end
     local target = findAimTarget()
     if target then
@@ -590,43 +569,6 @@ RunService:BindToRenderStep(bindName, Enum.RenderPriority.Camera.Value + 1, func
         end
     end
 end)
-
--- ================= SNOW OVERLAY =================
-local snowFlakes = {}
-local function ensureSnow()
-    if snowGui then return end
-    local parent = (gethui and gethui()) or lp:FindFirstChild("PlayerGui")
-    if not parent then return end
-    snowGui = Instance.new("ScreenGui")
-    snowGui.Name = "FestiveSnow"
-    snowGui.ResetOnSpawn = false
-    snowGui.IgnoreGuiInset = true
-    snowGui.DisplayOrder = 1
-    snowGui.Parent = parent
-    for i = 1, 45 do
-        local f = Instance.new("Frame")
-        local size = math.random(2, 5)
-        f.Size = UDim2.fromOffset(size, size)
-        f.BackgroundColor3 = Color3.fromRGB(255,255,255)
-        f.BackgroundTransparency = 0.35 + math.random()*0.35
-        f.BorderSizePixel = 0
-        f.Position = UDim2.fromScale(math.random(), math.random())
-        local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(1,0); c.Parent = f
-        f.Parent = snowGui
-        snowFlakes[i] = {frame=f, x=math.random(), y=math.random(), speed=0.04+math.random()*0.08, drift=math.random()*0.02-0.01}
-    end
-end
-
-local function updateSnow(dt)
-    if not snowGui or hiddenNow() then return end
-    for _, s in ipairs(snowFlakes) do
-        s.y = s.y + s.speed * dt
-        s.x = s.x + math.sin(os.clock()*1.2 + s.speed*10) * s.drift * dt
-        if s.y > 1.05 then s.y = -0.05; s.x = math.random() end
-        if s.x < -0.05 then s.x = 1.05 elseif s.x > 1.05 then s.x = -0.05 end
-        s.frame.Position = UDim2.fromScale(s.x, s.y)
-    end
-end
 
 -- ================= CHAT HISTORY =================
 local function ensureChatGui()
@@ -659,7 +601,7 @@ local function ensureChatGui()
 
     local title = Instance.new("TextLabel")
     title.Size = UDim2.new(1,-40,1,0); title.Position = UDim2.fromOffset(12,0)
-    title.BackgroundTransparency = 1; title.Text = "🎄 CHAT HISTORY 🎄"
+    title.BackgroundTransparency = 1; title.Text = "CHAT HISTORY"
     title.TextColor3 = Color3.fromRGB(255,245,230); title.TextSize = 13
     title.Font = Enum.Font.GothamBold; title.TextXAlignment = Enum.TextXAlignment.Left
     title.Parent = header
@@ -740,7 +682,6 @@ end)
 local function setUIEnabled(vis)
     if rayfieldGui and rayfieldGui.Parent then rayfieldGui.Enabled = vis end
     if chatGui and chatGui.Parent then chatGui.Enabled = vis end
-    if snowGui and snowGui.Parent then snowGui.Enabled = vis end
 end
 
 local function applyAutoHide()
@@ -780,14 +721,9 @@ table.insert(conns, UIS.InputBegan:Connect(function(input, gp)
 end))
 
 -- ================= RENDER =================
-local lastDt = os.clock()
 table.insert(conns, RunService.RenderStepped:Connect(function()
-    local now = os.clock()
-    local dt = now - lastDt
-    lastDt = now
     cam = workspace.CurrentCamera
     if not running or autoHidden then return end
-    updateSnow(dt)
     if not C.Master then
         for _, o in pairs(objs) do hideESP(o) end
         for _, o in pairs(printers) do hidePrinter(o) end
@@ -818,7 +754,7 @@ local function saveConfig()
         writefile(CFG_FILE, HttpService:JSONEncode(configToTable()))
     end)
     if Rayfield then
-        Rayfield:Notify({Title="🎄 Config", Content=ok and "Saved" or ("Save failed: "..tostring(err)), Duration=4})
+        Rayfield:Notify({Title="Config", Content=ok and "Saved" or ("Save failed: "..tostring(err)), Duration=4})
     end
 end
 local function loadConfig()
@@ -836,14 +772,14 @@ local function loadConfig()
         end
     end)
     if Rayfield then
-        Rayfield:Notify({Title="🎄 Config", Content=ok and "Loaded" or ("Load failed: "..tostring(err)), Duration=4})
+        Rayfield:Notify({Title="Config", Content=ok and "Loaded" or ("Load failed: "..tostring(err)), Duration=4})
     end
 end
 local function resetConfig()
     for k,v in pairs(DEFAULTS) do
         if type(v) == "Color3" then C[k] = v else C[k] = v end
     end
-    if Rayfield then Rayfield:Notify({Title="🎄 Config", Content="Defaults restored", Duration=4}) end
+    if Rayfield then Rayfield:Notify({Title="Config", Content="Defaults restored", Duration=4}) end
 end
 
 -- ================= UNLOAD =================
@@ -858,7 +794,6 @@ local function doUnload()
     printers = {}
     if aimCircle then pcall(aimCircle.Remove, aimCircle); aimCircle = nil end
     if chatGui then pcall(chatGui.Destroy, chatGui); chatGui = nil; chatFrame = nil end
-    if snowGui then pcall(snowGui.Destroy, snowGui); snowGui = nil end
     if Rayfield then pcall(function() Rayfield:Destroy() end) end
     if rayfieldGui then pcall(rayfieldGui.Destroy, rayfieldGui); rayfieldGui = nil end
     if getgenv then getgenv().__espUnload = nil end
@@ -879,7 +814,6 @@ local function snapshotGuis()
 end
 
 task.spawn(function()
-    ensureSnow()
     local before = snapshotGuis()
     local ok, rf = pcall(function()
         return loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
@@ -888,20 +822,19 @@ task.spawn(function()
     Rayfield = rf
 
     local Window = Rayfield:CreateWindow({
-        Name = "🎄 ESP 🎄",
-        LoadingTitle = "🎄 Loading 🎄",
-        LoadingSubtitle = "Festive build",
+        Name = "ESP",
+        LoadingTitle = "ESP",
+        LoadingSubtitle = "Loading",
         ToggleUIKeybind = Enum.KeyCode.RightShift,
         ConfigurationSaving = {Enabled=false, FolderName="ESP", FileName="Config"},
         KeySystem = false,
     })
     task.wait()
 
-    -- capture Rayfield GUI
     for _, par in ipairs({game:GetService("CoreGui"), gethui and gethui() or nil, lp:FindFirstChild("PlayerGui")}) do
         if par then
             for _, ch in ipairs(par:GetChildren()) do
-                if ch:IsA("ScreenGui") and not before[ch] and ch ~= chatGui and ch ~= snowGui then
+                if ch:IsA("ScreenGui") and not before[ch] and ch ~= chatGui then
                     rayfieldGui = ch
                 end
             end
@@ -917,7 +850,7 @@ task.spawn(function()
         end
     end
 
-    local TabESP = Window:CreateTab("🎄 ESP", 4483362458)
+    local TabESP = Window:CreateTab("ESP", 4483362458)
     TabESP:CreateSection("Player ESP")
     TabESP:CreateToggle({Name="Enabled", CurrentValue=C.Master, Flag="Master", Callback=function(v) C.Master=v end})
     TabESP:CreateToggle({Name="Boxes", CurrentValue=C.Boxes, Flag="Boxes", Callback=function(v) C.Boxes=v end})
@@ -938,7 +871,7 @@ task.spawn(function()
     TabESP:CreateInput({Name="Printer Keyword", CurrentValue=C.PrinterKey, PlaceholderText="printer", Flag="PrinterKey", Callback=function(v) if v ~= "" then C.PrinterKey = string.lower(v) end end})
     task.wait()
 
-    local TabAim = Window:CreateTab("🎯 Aimbot", 4483362458)
+    local TabAim = Window:CreateTab("Aimbot", 4483362458)
     TabAim:CreateSection("Aimbot")
     TabAim:CreateToggle({Name="Enabled (hold RMB)", CurrentValue=C.Aimbot, Flag="Aimbot", Callback=function(v) C.Aimbot=v end})
     TabAim:CreateToggle({Name="Wall Check", CurrentValue=C.AimWall, Flag="AimWall", Callback=function(v) C.AimWall=v end})
@@ -948,17 +881,17 @@ task.spawn(function()
     TabAim:CreateDropdown({Name="Aim Part", Options={"Head","Torso","Root"}, CurrentOption=C.AimPart, Flag="AimPart", Callback=function(v) C.AimPart=v end})
     task.wait()
 
-    local TabCfg = Window:CreateTab("⚙️ Configs", 4483362458)
+    local TabCfg = Window:CreateTab("Configs", 4483362458)
     TabCfg:CreateSection("Configuration")
     TabCfg:CreateButton({Name="Save Config", Callback=saveConfig})
     TabCfg:CreateButton({Name="Load Config", Callback=loadConfig})
     TabCfg:CreateButton({Name="Reset Defaults", Callback=resetConfig})
     TabCfg:CreateSection("Script")
     TabCfg:CreateButton({Name="Unload ESP", Callback=doUnload})
-    TabCfg:CreateButton({Name="Reload Menu (RightShift)", Callback=function()
+    TabCfg:CreateButton({Name="Show Menu (RightShift)", Callback=function()
         if rayfieldGui then rayfieldGui.Enabled = true end
     end})
 
     applyAutoHide()
-    Rayfield:Notify({Title="🎄 ESP 🎄", Content="RightShift: menu | F3: chat", Duration=5})
+    Rayfield:Notify({Title="ESP", Content="RightShift: menu | F3: chat", Duration=5})
 end)
